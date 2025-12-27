@@ -21,7 +21,7 @@ jobs:
           ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
           echo "=== Downloading LoongArch64 cross-compiler ==="
-          wget -q https://github.com/loongson/build-tools/releases/download/2024.11.01/x86_64-cross-tools-loongarch64-binutils_2.43-gcc_14.2.0-glibc_2.40.tar.xz -O toolchain.tar.xz
+          wget -q https://github.com/loongson/build-tools/releases/download/2025.08.08/x86_64-cross-tools-loongarch64-binutils_2.45-gcc_15.1.0-glibc_2.42.tar.xz -O toolchain.tar.xz
 
           echo "=== Extracting toolchain ==="
           mkdir -p /opt/loongarch64
