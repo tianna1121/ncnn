@@ -1,0 +1,100 @@
+name: Build ncnn for LoongArch64
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:22.04
+    env:
+      TZ: Asia/Shanghai
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install dependencies and LoongArch64 toolchain
+        run: |
+          apt-get update
+          apt-get install -y make git file curl tzdata wget xz-utils cmake
+          ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+          echo "=== Downloading LoongArch64 cross-compiler ==="
+          wget -q https://github.com/loongson/build-tools/releases/download/2024.11.01/x86_64-cross-tools-loongarch64-binutils_2.43-gcc_14.2.0-glibc_2.40.tar.xz -O toolchain.tar.xz
+
+          echo "=== Extracting toolchain ==="
+          mkdir -p /opt/loongarch64
+          tar -xf toolchain.tar.xz -C /opt/loongarch64 --strip-components=1
+          rm toolchain.tar.xz
+
+          export PATH=/opt/loongarch64/bin:$PATH
+          echo "=== Toolchain version ==="
+          loongarch64-unknown-linux-gnu-g++ --version
+
+      - name: Clone repository
+        run: |
+          git clone --depth 1 http://gitea:3000/${{ github.repository }}.git .
+          ls -la
+
+      - name: Build ncnn for LoongArch64
+        run: |
+          export PATH=/opt/loongarch64/bin:$PATH
+          echo "=== Building ncnn for LoongArch64 ==="
+
+          mkdir -p build && cd build
+
+          cmake .. \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=loongarch64 \
+            -DCMAKE_C_COMPILER=loongarch64-unknown-linux-gnu-gcc \
+            -DCMAKE_CXX_COMPILER=loongarch64-unknown-linux-gnu-g++ \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=../install \
+            -DNCNN_VULKAN=OFF \
+            -DNCNN_BUILD_EXAMPLES=OFF \
+            -DNCNN_BUILD_TOOLS=OFF \
+            -DNCNN_BUILD_BENCHMARK=OFF \
+            -DNCNN_SHARED_LIB=OFF \
+            -DNCNN_OPENMP=ON
+
+          make -j$(nproc)
+          make install
+
+          echo "=== Build complete ==="
+          ls -la ../install/
+
+      - name: Package artifacts
+        run: |
+          cd install
+          tar -czvf ../ncnn-loongarch64.tar.gz .
+          cd ..
+          ls -lh ncnn-loongarch64.tar.gz
+
+      - name: Upload to Artifact Repository
+        env:
+          PLATFORM_URL: ${{ secrets.PLATFORM_URL }}
+          PLATFORM_TOKEN: ${{ secrets.PLATFORM_TOKEN }}
+        run: |
+          if [ -z "$PLATFORM_URL" ] || [ -z "$PLATFORM_TOKEN" ]; then
+            echo "Warning: PLATFORM_URL or PLATFORM_TOKEN not set, skipping upload"
+            exit 0
+          fi
+
+          VERSION="20240820.$(date +%Y%m%d%H%M%S)"
+
+          curl -X POST "${PLATFORM_URL}/api/v1/artifacts/" \
+            -H "Authorization: Bearer ${PLATFORM_TOKEN}" \
+            -F "name=ncnn-loongarch64" \
+            -F "description=ncnn - High-performance neural network inference (LoongArch64)" \
+            -F "version=${VERSION}" \
+            -F "git_commit=${{ github.sha }}" \
+            -F "git_branch=${{ github.ref_name }}" \
+            -F "git_repo=${{ github.repository }}" \
+            -F "build_config=cmake Release -DNCNN_VULKAN=OFF" \
+            -F "compiler_version=g++-14.2.0-loongarch64" \
+            -F "workflow_name=${{ github.workflow }}" \
+            -F "workflow_run_id=${{ github.run_number }}" \
+            -F "file=@ncnn-loongarch64.tar.gz"
+
+          echo "Upload complete!"
